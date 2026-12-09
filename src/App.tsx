@@ -6,83 +6,54 @@
 import {ChangeEvent, useEffect, useRef, useState} from 'react';
 import {
   BookOpen,
-  Brain,
-  Calendar,
+  CheckCircle2,
   ChevronRight,
-  Compass,
-  Dna,
   Download,
   FlaskConical,
-  Microscope,
+  Menu,
   Sparkles,
   Upload,
-  Zap,
+  X,
 } from 'lucide-react';
-import {BiText} from './components/BilingualUI';
-import {FlashcardsModule} from './components/FlashcardsModule';
-import {MiniScienceLab} from './components/MiniScienceLab';
-import {QuizModule} from './components/QuizModule';
-import {StudyTrackerModule} from './components/StudyTrackerModule';
-import {TopicDrawer} from './components/TopicDrawer';
-import {SUBJECTS, TERMS, TOPICS} from './data/curriculum';
+import {LessonWorkspace} from './components/LessonWorkspace';
+import {ALL_UNITS, SUBJECT_THEMES, TERMS_META} from './data/curriculumMap';
 import {
-  CardStatus,
   LanguageMode,
-  ProgressState,
-  SubjectName,
-  TabId,
-  TermId,
-  Topic,
-} from './types/science';
+  LessonTabId,
+  TextbookProgressState,
+  UnitId,
+} from './types/textbook';
 
-const STORAGE_KEY = 'ks3_year7_science_progress_v1';
+const STORAGE_KEY = 'ks3_year7_textbook_v2';
 
-const DEFAULT_STATE: ProgressState = {
+const DEFAULT_PROGRESS: TextbookProgressState = {
   langMode: 'EN_RU',
   xp: 0,
-  completedTopics: [],
-  cardMastery: {},
-  quizScores: {},
-  studyWeek: {
-    day1: false,
-    day2: false,
-    day3: false,
-    streak: 0,
-    bonusClaimed: false,
-  },
+  completedSections: [],
+  completedLabs: [],
+  formulaStats: {},
+  examMarks: {},
+  rubricChecks: {},
+  extendedDrafts: {},
+  glossaryMastery: {},
 };
 
-function SubjectIcon({subject}: {subject: SubjectName}) {
-  switch (subject) {
-    case 'Working Scientifically':
-      return <Microscope className="w-3.5 h-3.5" />;
-    case 'Biology':
-      return <Dna className="w-3.5 h-3.5" />;
-    case 'Chemistry':
-      return <FlaskConical className="w-3.5 h-3.5" />;
-    case 'Physics':
-      return <Zap className="w-3.5 h-3.5" />;
-  }
-}
-
 export default function App() {
-  const [state, setState] = useState<ProgressState>(() => {
+  const [state, setState] = useState<TextbookProgressState>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        return {...DEFAULT_STATE, ...JSON.parse(raw)};
+        return {...DEFAULT_PROGRESS, ...JSON.parse(raw)};
       }
     } catch {
       // Ignore storage read errors
     }
-    return DEFAULT_STATE;
+    return DEFAULT_PROGRESS;
   });
 
-  const [activeTab, setActiveTab] = useState<TabId>('roadmap');
-  const [termFilter, setTermFilter] = useState<'All' | TermId>('All');
-  const [subjectFilter, setSubjectFilter] = useState<'All' | SubjectName>('All');
-  const [drawerTopic, setDrawerTopic] = useState<Topic | null>(null);
-  const [jumpTopicId, setJumpTopicId] = useState<string | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<UnitId>('ws1');
+  const [activeTab, setActiveTab] = useState<LessonTabId>('concept');
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{text: string; isError?: boolean} | null>(
     null,
   );
@@ -102,88 +73,121 @@ export default function App() {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   };
 
-  const addXP = (amount: number) => {
+  const earnXP = (amount: number, message?: string) => {
     setState((prev) => ({...prev, xp: prev.xp + amount}));
+    if (message) showToast(message);
   };
 
-  const handleToggleTopicComplete = (topicId: string) => {
+  const handleToggleSectionDone = (sectionKey: string) => {
     setState((prev) => {
-      const exists = prev.completedTopics.includes(topicId);
+      const exists = prev.completedSections.includes(sectionKey);
       if (exists) {
         return {
           ...prev,
-          completedTopics: prev.completedTopics.filter((id) => id !== topicId),
-          xp: Math.max(0, prev.xp - 50),
+          completedSections: prev.completedSections.filter(
+            (k) => k !== sectionKey,
+          ),
+          xp: Math.max(0, prev.xp - 20),
         };
       }
-      showToast('Topic Complete! +50 XP');
+      showToast('Section Complete! +20 XP');
       return {
         ...prev,
-        completedTopics: [...prev.completedTopics, topicId],
-        xp: prev.xp + 50,
+        completedSections: [...prev.completedSections, sectionKey],
+        xp: prev.xp + 20,
       };
     });
   };
 
-  const handleRateCard = (cardId: string, status: CardStatus) => {
+  const handleCompleteLab = (unitId: string) => {
     setState((prev) => {
-      const prevStatus = prev.cardMastery[cardId];
-      let xpGain = 0;
-      if (status === 'mastered' && prevStatus !== 'mastered') xpGain = 10;
-      else if (status === 'practice') xpGain = 2;
-      if (xpGain > 0) showToast(`+${xpGain} XP`);
+      if (prev.completedLabs.includes(unitId)) return prev;
+      showToast('Virtual Lab Complete! +25 XP');
       return {
         ...prev,
-        xp: prev.xp + xpGain,
-        cardMastery: {...prev.cardMastery, [cardId]: status},
+        completedLabs: [...prev.completedLabs, unitId],
+        xp: prev.xp + 25,
       };
     });
   };
 
-  const handleSaveQuizScore = (
-    topicId: string,
-    score: number,
-    total: number,
+  const handleRecordFormulaDrill = (unitId: string, correct: boolean) => {
+    setState((prev) => {
+      const prevStat = prev.formulaStats[unitId] || {correct: 0, attempts: 0};
+      if (correct) showToast('+10 XP');
+      return {
+        ...prev,
+        xp: prev.xp + (correct ? 10 : 0),
+        formulaStats: {
+          ...prev.formulaStats,
+          [unitId]: {
+            correct: prevStat.correct + (correct ? 1 : 0),
+            attempts: prevStat.attempts + 1,
+          },
+        },
+      };
+    });
+  };
+
+  const handleRateGlossaryTerm = (
+    termId: string,
+    status: 'mastered' | 'practice',
   ) => {
     setState((prev) => {
-      const old = prev.quizScores[topicId];
-      const best = old ? Math.max(old.best, score) : score;
+      const prevStatus = prev.glossaryMastery[termId];
+      const gain = status === 'mastered' && prevStatus !== 'mastered' ? 5 : 0;
+      if (gain > 0) showToast('+5 XP');
       return {
         ...prev,
-        quizScores: {...prev.quizScores, [topicId]: {best, total}},
+        xp: prev.xp + gain,
+        glossaryMastery: {...prev.glossaryMastery, [termId]: status},
       };
     });
   };
 
-  const handleToggleStudyDay = (dayKey: 'day1' | 'day2' | 'day3') => {
+  const handleScoreMcq = (questionId: string, marks: number) => {
     setState((prev) => {
-      const nextWeek = {...prev.studyWeek, [dayKey]: !prev.studyWeek[dayKey]};
-      const allThree = nextWeek.day1 && nextWeek.day2 && nextWeek.day3;
-      let xpAdd = 0;
-      if (allThree && !nextWeek.bonusClaimed) {
-        nextWeek.bonusClaimed = true;
-        xpAdd = 100;
-        showToast('Weekly 3-Day Goal Met! +100 Bonus XP');
-      }
-      return {...prev, xp: prev.xp + xpAdd, studyWeek: nextWeek};
+      const gain = marks * 5;
+      if (gain > 0) showToast(`+${gain} XP (${marks} marks)`);
+      return {
+        ...prev,
+        xp: prev.xp + gain,
+        examMarks: {...prev.examMarks, [questionId]: marks},
+      };
     });
   };
 
-  const handleStartNewWeek = () => {
+  const handleToggleRubricPoint = (
+    questionId: string,
+    pointId: string,
+    totalPoints: number,
+  ) => {
+    setState((prev) => {
+      const existing = prev.rubricChecks[questionId] || [];
+      const has = existing.includes(pointId);
+      const next = has
+        ? existing.filter((p) => p !== pointId)
+        : [...existing, pointId];
+      const delta = has ? -5 : 5;
+      if (!has && next.length === totalPoints) {
+        showToast('Band 3 (6/6) Checklist Complete!');
+      }
+      return {
+        ...prev,
+        xp: Math.max(0, prev.xp + delta),
+        rubricChecks: {...prev.rubricChecks, [questionId]: next},
+      };
+    });
+  };
+
+  const handleUpdateDraft = (questionId: string, text: string) => {
     setState((prev) => ({
       ...prev,
-      studyWeek: {
-        day1: false,
-        day2: false,
-        day3: false,
-        streak: prev.studyWeek.streak + 1,
-        bonusClaimed: false,
-      },
+      extendedDrafts: {...prev.extendedDrafts, [questionId]: text},
     }));
-    showToast('New week started! Streak increased');
   };
 
   const handleExportJSON = () => {
@@ -193,10 +197,10 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ks3-science-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `ks3-year7-textbook-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Progress exported as JSON');
+    showToast('Textbook progress exported as JSON');
   };
 
   const handleImportJSON = (e: ChangeEvent<HTMLInputElement>) => {
@@ -205,20 +209,20 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const result = evt.target?.result;
-        if (typeof result !== 'string') {
+        const raw = evt.target?.result;
+        if (typeof raw !== 'string') {
           showToast('Could not read JSON file.', true);
           return;
         }
-        const parsed = JSON.parse(result) as Partial<ProgressState>;
+        const parsed = JSON.parse(raw) as Partial<TextbookProgressState>;
         if (
           typeof parsed.xp === 'number' &&
-          Array.isArray(parsed.completedTopics)
+          Array.isArray(parsed.completedSections)
         ) {
-          setState({...DEFAULT_STATE, ...parsed});
+          setState({...DEFAULT_PROGRESS, ...parsed});
           showToast('Progress imported successfully!');
         } else {
-          showToast('Invalid KS3 Science progress file.', true);
+          showToast('Invalid KS3 Textbook progress file.', true);
         }
       } catch {
         showToast('Could not read JSON file.', true);
@@ -228,67 +232,144 @@ export default function App() {
     e.target.value = '';
   };
 
+  const currentUnit =
+    ALL_UNITS.find((u) => u.id === selectedUnitId) || ALL_UNITS[0];
   const level = Math.floor(state.xp / 150) + 1;
   const levelTitles = [
-    'Lab Novice',
-    'Junior Researcher',
-    'Apprentice Chemist',
+    'Year 7 Novice',
+    'Lab Apprentice',
+    'Young Investigator',
     'KS3 Explorer',
     'Science Scholar',
-    'Lead Investigator',
+    'Honours Scientist',
   ];
-  const rankTitle =
-    levelTitles[Math.min(level - 1, levelTitles.length - 1)];
-
-  const filteredTopics = TOPICS.filter(
-    (t) =>
-      (termFilter === 'All' || t.term === termFilter) &&
-      (subjectFilter === 'All' || t.subject === subjectFilter),
-  );
-
-  const navTabs: {
-    id: TabId;
-    labelEN: string;
-    labelRU: string;
-    icon: typeof Compass;
-  }[] = [
-    {
-      id: 'roadmap',
-      labelEN: 'Curriculum Roadmap',
-      labelRU: 'Программа',
-      icon: Compass,
-    },
-    {
-      id: 'flashcards',
-      labelEN: 'Flashcards',
-      labelRU: 'Карточки',
-      icon: BookOpen,
-    },
-    {
-      id: 'lab',
-      labelEN: 'Mini Science Lab',
-      labelRU: 'Лаборатория',
-      icon: Microscope,
-    },
-    {
-      id: 'quiz',
-      labelEN: 'KS3 Exam Quiz',
-      labelRU: 'Тесты KS3',
-      icon: Brain,
-    },
-    {
-      id: 'study',
-      labelEN: '3-Day Study Plan',
-      labelRU: 'План недели',
-      icon: Calendar,
-    },
-  ];
+  const rankTitle = levelTitles[Math.min(level - 1, levelTitles.length - 1)];
 
   const langModes: {id: LanguageMode; label: string}[] = [
-    {id: 'EN_RU', label: 'EN + RU'},
-    {id: 'EN_HINTS', label: 'EN Hints'},
-    {id: 'EN_ONLY', label: 'UK Exam (EN)'},
+    {id: 'EN_RU', label: 'Dual Textbook (EN + RU)'},
+    {id: 'EN_HINTS', label: 'EN + Tap Hints'},
+    {id: 'EN_ONLY', label: 'UK Exam (EN Only)'},
   ];
+
+  const renderCurriculumTree = () => (
+    <div className="space-y-5">
+      <div className="px-1">
+        <div className="text-xs font-extrabold text-slate-500">
+          36-Week Curriculum Map (12 Units)
+        </div>
+        <div className="text-[11px] text-slate-400 mt-0.5">
+          England &amp; Wales KS3 Year 7
+        </div>
+      </div>
+
+      {TERMS_META.map((term) => {
+        const units = ALL_UNITS.filter((u) => u.term === term.id);
+        return (
+          <div key={term.id} className="space-y-2">
+            <div className="px-2 flex items-center justify-between text-xs">
+              <span className="font-extrabold text-slate-800">
+                {state.langMode === 'EN_ONLY' ? term.en : `${term.en} · ${term.ru.split(': ')[1]}`}
+              </span>
+              <span className="font-mono-lab text-[11px] text-slate-400">
+                {term.weeks}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              {units.map((u) => {
+                const isSelected = u.id === selectedUnitId;
+                const theme = SUBJECT_THEMES[u.subject];
+                const sectionsDone = state.completedSections.filter((s) =>
+                  s.startsWith(`${u.id}:`),
+                ).length;
+
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedUnitId(u.id);
+                      setActiveTab('concept');
+                      setMobileNavOpen(false);
+                      window.scrollTo({top: 0, behavior: 'smooth'});
+                    }}
+                    className={`w-full text-left p-3 rounded-xl border transition flex items-start justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                        : u.isPopulated
+                          ? 'bg-white border-slate-200 hover:border-teal-400 text-slate-800'
+                          : 'bg-slate-50/80 border-slate-200/80 hover:bg-white text-slate-500'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono-lab">
+                        <span
+                          className={`font-bold ${
+                            isSelected ? 'text-teal-300' : 'text-teal-700'
+                          }`}
+                        >
+                          {u.code}
+                        </span>
+                        <span aria-hidden="true" className="opacity-50">
+                          ·
+                        </span>
+                        <span className="opacity-75">{u.weeks}</span>
+                      </div>
+                      <div className="text-xs font-bold leading-snug mt-0.5 truncate">
+                        {u.titleEN}
+                      </div>
+                      {state.langMode !== 'EN_ONLY' && (
+                        <div
+                          className={`text-[11px] truncate mt-0.5 ${
+                            isSelected ? 'text-slate-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {u.titleRU}
+                        </div>
+                      )}
+                      {u.isPopulated ? (
+                        <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-mono-lab">
+                          <span
+                            className={`px-1.5 py-0.5 rounded border ${
+                              isSelected
+                                ? 'bg-white/10 border-white/20 text-white'
+                                : theme.badge
+                            }`}
+                          >
+                            {u.subject}
+                          </span>
+                          <span
+                            className={
+                              isSelected ? 'text-emerald-300' : 'text-emerald-700'
+                            }
+                          >
+                            {sectionsDone}/6 parts
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-[10px] italic opacity-75">
+                          Syllabus outline
+                        </div>
+                      )}
+                    </div>
+                    {sectionsDone === 6 ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-1" />
+                    ) : (
+                      <ChevronRight
+                        className={`w-4 h-4 shrink-0 mt-1 ${
+                          isSelected ? 'text-teal-300' : 'text-slate-300'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -307,61 +388,59 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Bar */}
+      {/* Top Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('roadmap');
-            }}
-            className="font-display font-extrabold text-slate-900 tracking-tight text-base sm:text-lg whitespace-nowrap shrink-0 flex items-center gap-2.5"
-          >
-            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-600 to-slate-800 text-white flex items-center justify-center shadow-sm">
-              <FlaskConical className="w-4 h-4" />
-            </span>
-            <span>KS3 Year 7 Science Lab</span>
-          </a>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open curriculum navigation"
+              className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <FlaskConical className="w-4 h-4" />
+              </span>
+              <span className="font-display font-extrabold text-slate-900 text-sm sm:text-base truncate">
+                KS3 Year 7 Science Textbook &amp; Virtual Lab
+              </span>
+            </div>
+          </div>
 
-          <nav
-            aria-label="Primary modules"
-            className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-600"
-          >
-            {navTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  activeTab === tab.id
-                    ? 'text-slate-900 border-teal-600'
-                    : 'border-transparent hover:text-slate-900'
-                }`}
-              >
-                {tab.labelEN}
-              </button>
-            ))}
-          </nav>
+          <div className="hidden md:flex items-center gap-2 text-xs font-medium text-slate-600 whitespace-nowrap">
+            <BookOpen className="w-4 h-4 text-teal-600" />
+            <span>
+              Level <strong className="font-mono-lab text-slate-900">{level}</strong> ({rankTitle})
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="font-mono-lab font-bold text-teal-700">
+              {state.xp} XP
+            </span>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportJSON}
-              title="Export Progress (JSON)"
+              title="Export Progress JSON"
               className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export</span>
+              <span className="hidden sm:inline">Export</span>
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Import Progress (JSON)"
+              title="Import Progress JSON"
               className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Import</span>
+              <span className="hidden sm:inline">Import</span>
             </button>
             <input
               ref={fileInputRef}
@@ -374,34 +453,20 @@ export default function App() {
         </div>
       </header>
 
-      {/* Secondary Workspace Controls Bar (Mobile tabs + Bilingual Switcher + Level Status) */}
-      <div className="bg-white/80 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Compact Level & Curriculum Info */}
-          <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
-            <span className="font-bold text-slate-800">
-              UK National Curriculum
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span>
-              Level <span className="font-mono-lab font-bold">{level}</span> (
-              {rankTitle})
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span className="font-mono-lab font-bold text-teal-700">
-              {state.xp} XP
+      {/* Bilingual Learning Mode Bar */}
+      <div className="bg-white/85 border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-semibold text-slate-600">
+            Active Chapter:{' '}
+            <span className="font-bold text-slate-900">
+              {currentUnit.code} — {currentUnit.titleEN}
             </span>
           </div>
 
-          {/* Bilingual Mode Segmented Control */}
           <div
-            className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200"
+            className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 overflow-x-auto max-w-full"
             role="group"
-            aria-label="Bilingual Mode"
+            aria-label="Bilingual Learning Mode"
           >
             {langModes.map((m) => (
               <button
@@ -421,296 +486,81 @@ export default function App() {
             ))}
           </div>
         </div>
-
-        {/* Tablet/Mobile Navigation Strip */}
-        <div className="lg:hidden max-w-7xl mx-auto px-4 sm:px-6 pb-2.5 flex items-center gap-1.5 overflow-x-auto">
-          {navTabs.map((tab) => {
-            const TabIcon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
-                  activeTab === tab.id
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <TabIcon className="w-3.5 h-3.5" />
-                <span>{tab.labelEN}</span>
-                {state.langMode === 'EN_RU' && (
-                  <span className="opacity-70 font-normal">
-                    ({tab.labelRU})
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      {/* Main Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
-        {state.langMode === 'EN_ONLY' && (
-          <div className="mb-5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex flex-wrap items-center justify-between gap-2">
-            <span>
-              UK Exam Mode Active — Russian translations hidden to simulate
-              British school assessments.
-            </span>
-            <button
-              type="button"
-              onClick={() => setState((p) => ({...p, langMode: 'EN_RU'}))}
-              className="underline text-teal-300 whitespace-nowrap shrink-0"
-            >
-              Switch to EN+RU
-            </button>
-          </div>
-        )}
+      {/* Main 2-Column Textbook Shell */}
+      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Desktop Sidebar Curriculum Tree */}
+        <aside className="hidden lg:block lg:col-span-3 bg-white/90 rounded-2xl border border-slate-200 p-4 shadow-sm sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+          {renderCurriculumTree()}
+        </aside>
 
-        {/* TAB 1: CURRICULUM ROADMAP */}
-        {activeTab === 'roadmap' && (
-          <div className="space-y-6">
-            {/* Summary & Filters */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 text-balance">
-                    <BiText
-                      en="Year 7 Science Curriculum Roadmap"
-                      ru="Дорожная карта: 7-й класс (KS3)"
-                      mode={state.langMode}
-                      inline
-                    />
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-1">
-                    <BiText
-                      en="Click any topic card to study core concepts, practicals, and British English vocabulary."
-                      ru="Нажмите на любую тему для изучения теории, практикумов и словаря."
-                      mode={state.langMode}
-                      inline
-                    />
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-4 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200">
-                  <div className="text-center">
-                    <div className="text-[11px] font-bold text-slate-500">
-                      Topics Done
-                    </div>
-                    <div className="text-base font-extrabold font-mono-lab text-teal-700">
-                      {state.completedTopics.length} / {TOPICS.length}
-                    </div>
-                  </div>
-                  <div className="h-7 w-px bg-slate-200" />
-                  <div className="text-center">
-                    <div className="text-[11px] font-bold text-slate-500">
-                      Streak
-                    </div>
-                    <div className="text-base font-extrabold font-mono-lab text-amber-600">
-                      {state.studyWeek.streak} wk
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Filters */}
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(['All', 'Term 1', 'Term 2', 'Term 3'] as const).map(
-                    (term) => (
-                      <button
-                        key={term}
-                        type="button"
-                        onClick={() => setTermFilter(term)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                          termFilter === term
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {term === 'All' ? 'All Terms' : term}
-                      </button>
-                    ),
-                  )}
-                </div>
-
-                <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      'All',
-                      'Working Scientifically',
-                      'Biology',
-                      'Chemistry',
-                      'Physics',
-                    ] as const
-                  ).map((subj) => (
-                    <button
-                      key={subj}
-                      type="button"
-                      onClick={() => setSubjectFilter(subj)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition whitespace-nowrap shrink-0 ${
-                        subjectFilter === subj
-                          ? 'bg-teal-600 text-white border-teal-600'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {subj === 'All' ? 'All Subjects' : subj}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        {/* Main 6-Part Lesson Workspace */}
+        <main className="lg:col-span-9 min-w-0">
+          {state.langMode === 'EN_ONLY' && (
+            <div className="mb-4 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+              <span>
+                UK Exam Simulation Mode — All Russian translations hidden to
+                match British Year 7 assessments.
+              </span>
+              <button
+                type="button"
+                onClick={() => setState((p) => ({...p, langMode: 'EN_RU'}))}
+                className="underline text-teal-300 whitespace-nowrap shrink-0"
+              >
+                Switch to Dual Textbook (EN + RU)
+              </button>
             </div>
+          )}
 
-            {/* Term Sections */}
-            {TERMS.filter(
-              (tm) => termFilter === 'All' || termFilter === tm.id,
-            ).map((tm) => {
-              const termTopics = filteredTopics.filter(
-                (t) => t.term === tm.id,
-              );
-              if (termTopics.length === 0) return null;
-              return (
-                <section key={tm.id} className="space-y-3">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-extrabold text-slate-900">
-                        <BiText
-                          en={tm.en}
-                          ru={tm.ru}
-                          mode={state.langMode}
-                          inline
-                        />
-                      </h2>
-                      <span className="text-xs font-mono-lab text-slate-500">
-                        ({tm.months})
-                      </span>
-                    </div>
-                  </div>
+          <LessonWorkspace
+            unit={currentUnit}
+            activeTab={activeTab}
+            onChangeTab={setActiveTab}
+            state={state}
+            onToggleSectionDone={handleToggleSectionDone}
+            onCompleteLab={handleCompleteLab}
+            onRecordFormulaDrill={handleRecordFormulaDrill}
+            onRateGlossaryTerm={handleRateGlossaryTerm}
+            onScoreMcq={handleScoreMcq}
+            onToggleRubricPoint={handleToggleRubricPoint}
+            onUpdateDraft={handleUpdateDraft}
+            onEarnXP={(amt) => earnXP(amt, `+${amt} XP`)}
+            onJumpToTerm1={() => {
+              setSelectedUnitId('ws1');
+              setActiveTab('concept');
+            }}
+          />
+        </main>
+      </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {termTopics.map((topic) => {
-                      const s = SUBJECTS[topic.subject];
-                      const done = state.completedTopics.includes(topic.id);
-                      const bestQuiz = state.quizScores[topic.id];
-                      return (
-                        <button
-                          key={topic.id}
-                          type="button"
-                          onClick={() => setDrawerTopic(topic)}
-                          className={`group text-left bg-white rounded-2xl border-2 p-5 transition-all shadow-sm hover:shadow-md ${
-                            done ? 'border-emerald-300 bg-emerald-50/20' : s.border
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-2.5 text-xs">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-slate-600">
-                              <SubjectIcon subject={topic.subject} />
-                              <span>{topic.subject}</span>
-                            </span>
-                            <div className="flex items-center gap-2 font-mono-lab">
-                              {bestQuiz && (
-                                <span className="font-bold text-slate-600">
-                                  Quiz {bestQuiz.best}/{bestQuiz.total}
-                                </span>
-                              )}
-                              {done && (
-                                <span className="font-bold text-emerald-700">
-                                  ✓ Done
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <h3 className="text-lg font-extrabold text-slate-900 group-hover:text-teal-700 transition">
-                            {topic.titleEN}
-                          </h3>
-                          {state.langMode !== 'EN_ONLY' && (
-                            <div className="text-xs font-semibold text-slate-500 mt-0.5">
-                              {topic.titleRU}
-                            </div>
-                          )}
-
-                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed mt-2">
-                            {topic.conceptEN}
-                          </p>
-
-                          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-teal-700">
-                            <span>
-                              {topic.vocab.length} Key Terms · Practicals
-                            </span>
-                            <span className="inline-flex items-center gap-1 group-hover:translate-x-0.5 transition">
-                              <span>Open Lesson</span>
-                              <ChevronRight className="w-4 h-4" />
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
+      {/* Mobile Drawer Curriculum Tree */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm lg:hidden flex"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <div
+            className="w-80 max-w-[85vw] bg-white h-full overflow-y-auto p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+              <span className="font-display font-extrabold text-slate-900 text-sm">
+                Curriculum Map
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Close menu"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {renderCurriculumTree()}
           </div>
-        )}
-
-        {/* TAB 2: FLASHCARDS */}
-        {activeTab === 'flashcards' && (
-          <FlashcardsModule
-            mode={state.langMode}
-            cardMastery={state.cardMastery}
-            onRateCard={handleRateCard}
-            initialTopicId={jumpTopicId}
-          />
-        )}
-
-        {/* TAB 3: MINI SCIENCE LAB */}
-        {activeTab === 'lab' && <MiniScienceLab mode={state.langMode} />}
-
-        {/* TAB 4: KS3 QUIZ & COMMAND WORDS */}
-        {activeTab === 'quiz' && (
-          <QuizModule
-            mode={state.langMode}
-            quizScores={state.quizScores}
-            onSaveQuizScore={handleSaveQuizScore}
-            onEarnXP={addXP}
-            initialTopicId={jumpTopicId}
-          />
-        )}
-
-        {/* TAB 5: 3-DAY STUDY TRACKER */}
-        {activeTab === 'study' && (
-          <StudyTrackerModule
-            mode={state.langMode}
-            studyWeek={state.studyWeek}
-            onToggleDay={handleToggleStudyDay}
-            onStartNewWeek={handleStartNewWeek}
-            onNavigate={(tab) => setActiveTab(tab)}
-          />
-        )}
-      </main>
-
-      {/* Lesson Drawer Modal */}
-      <TopicDrawer
-        topic={drawerTopic}
-        mode={state.langMode}
-        isCompleted={
-          drawerTopic ? state.completedTopics.includes(drawerTopic.id) : false
-        }
-        onToggleComplete={handleToggleTopicComplete}
-        onClose={() => setDrawerTopic(null)}
-        onJumpFlashcards={(topicId) => {
-          setJumpTopicId(topicId);
-          setDrawerTopic(null);
-          setActiveTab('flashcards');
-        }}
-        onJumpQuiz={(topicId) => {
-          setJumpTopicId(topicId);
-          setDrawerTopic(null);
-          setActiveTab('quiz');
-        }}
-      />
+        </div>
+      )}
     </div>
   );
 }
