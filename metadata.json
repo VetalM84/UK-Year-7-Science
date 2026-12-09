@@ -1,0 +1,6 @@
+{
+  "name": "KS3 Year 7 Bilingual Science Lab",
+  "description": "Bilingual (EN + RU) UK Key Stage 3 Year 7 Science study lab with curriculum roadmap, 60 pronunciation flashcards, interactive Biology/Chemistry/Physics simulators, 40 exam questions, and weekly study tracker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
